@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- film frame, narrowed by the squeeze -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M43.5,32h21a2.5,2.5 0 0 1 2.5,2.5v39a2.5,2.5 0 0 1 -2.5,2.5h-21a2.5,2.5 0 0 1 -2.5,-2.5v-39a2.5,2.5 0 0 1 2.5,-2.5zM44,37v5h3.5v-5zM44,47v5h3.5v-5zM44,56v5h3.5v-5zM44,66v5h3.5v-5zM60.5,37v5h3.5v-5zM60.5,47v5h3.5v-5zM60.5,56v5h3.5v-5zM60.5,66v5h3.5v-5z" />
+    <!-- play mark -->
+    <path android:fillColor="#2231C4" android:pathData="M50.5,48.5l7.5,5.5l-7.5,5.5z" />
+    <!-- arrows pushing in on the film from both sides -->
+    <path android:fillColor="#FFFFFF" android:pathData="M38,54L27,42.5v7h-6v9h6v7z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M70,54L81,42.5v7h6v9h-6v7z" />
+</vector>
