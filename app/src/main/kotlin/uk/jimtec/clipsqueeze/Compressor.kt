@@ -2,6 +2,7 @@ package uk.jimtec.clipsqueeze
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.Uri
 import android.os.Environment
@@ -19,6 +20,7 @@ import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EncoderSelector
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
@@ -26,6 +28,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -43,18 +46,19 @@ object Compressor {
     private const val MAX_PASSES = 4
     private const val TAG = "ClipSqueeze"
 
-    fun supportedCodecs(): List<VideoCodec> {
-        val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder }
-        return VideoCodec.entries.filter { c ->
-            encoders.any { e -> e.supportedTypes.any { it.equals(c.mime, ignoreCase = true) } }
+    private fun usableEncoders(codec: VideoCodec): List<MediaCodecInfo> =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+            info.isEncoder &&
+                info.supportedTypes.any { it.equals(codec.mime, ignoreCase = true) } &&
+                (!codec.hardwareOnly || info.isHardwareAccelerated)
         }
-    }
+
+    fun supportedCodecs(): List<VideoCodec> = VideoCodec.entries.filter { usableEncoders(it).isNotEmpty() }
 
     /** Encoders can have size limits, and Media3 would otherwise quietly shrink the video to fit. */
     private fun canEncode(codec: VideoCodec, width: Int, height: Int): Boolean =
-        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder }.any { e ->
-            e.supportedTypes.any { it.equals(codec.mime, ignoreCase = true) } &&
-                e.getCapabilitiesForType(codec.mime).videoCapabilities?.isSizeSupported(width, height) == true
+        usableEncoders(codec).any { e ->
+            e.getCapabilitiesForType(codec.mime).videoCapabilities?.isSizeSupported(width, height) == true
         }
 
     /** Must be called on the main thread, which drives Transformer. */
@@ -159,6 +163,13 @@ object Compressor {
                 }
             }
             .setEnableFallback(true)
+            .apply {
+                if (codec.hardwareOnly) {
+                    setVideoEncoderSelector { mime ->
+                        ImmutableList.copyOf(EncoderSelector.DEFAULT.selectEncoderInfos(mime).filter { it.isHardwareAccelerated })
+                    }
+                }
+            }
             .build()
 
         val handler = Handler(Looper.getMainLooper())
@@ -234,7 +245,7 @@ object Compressor {
                 ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED,
                 ExportException.ERROR_CODE_ENCODER_INIT_FAILED,
                 ExportException.ERROR_CODE_ENCODING_FAILED ->
-                    if (settings.codec == VideoCodec.H265) "This phone's H.265 encoder failed. Try H.264 under More options."
+                    if (settings.codec != VideoCodec.H264) "This phone's ${settings.codec.label} encoder failed. Try H.264 under More options."
                     else "This phone's video encoder failed. Try a lower resolution under More options."
                 ExportException.ERROR_CODE_IO_FILE_NOT_FOUND,
                 ExportException.ERROR_CODE_IO_NO_PERMISSION,

@@ -96,7 +96,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadSettings(): CompressSettings {
         val d = CompressSettings()
-        val codec = enumOrNull<VideoCodec>(prefs.getString("codec", null)) ?: d.codec
+        val codec = enumOrNull<VideoCodec>(prefs.getString("codec", null))
+            ?.takeIf { it in Compressor.supportedCodecs() } ?: d.codec
         return CompressSettings(
             mode = enumOrNull<Mode>(prefs.getString("mode", null)) ?: d.mode,
             targetMb = prefs.getInt("targetMb", d.targetMb),

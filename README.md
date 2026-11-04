@@ -17,7 +17,7 @@ Everything happens on your phone. There's no account, no ads and no upload, and 
 - **Pick a quality:** Smaller, Balanced or Sharper.
 - **Several videos at once:** choose up to 50, or share them from another app with **Compress with ClipSqueeze**.
 - **Keeps working in the background:** leave the app and follow progress in a notification.
-- **More options:** resolution, H.264 or H.265, frame rate, and removing the sound.
+- **More options:** resolution, frame rate, removing the sound, and the format: H.264, H.265, or AV1 on phones with a hardware AV1 encoder.
 - **No pointless files:** if the result wouldn't be smaller than the original, it isn't saved.
 - **Easy to use one-handed:** the main button and the controls you use most sit at the bottom of the screen, and they stay put.
 - **Matches your phone:** uses your wallpaper colours and system font on Android 12 and newer, and supports themed icons. Light and dark follow your system, or choose one yourself.

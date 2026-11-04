@@ -431,8 +431,11 @@ private fun MoreOptions(settings: CompressSettings, vm: MainViewModel) {
         if (vm.codecs.size > 1) {
             OptionGroup(
                 "Format",
-                if (settings.codec == VideoCodec.H264) "H.264 plays everywhere."
-                else "H.265 looks better at the same size, but some older devices and sites can't play it.",
+                when (settings.codec) {
+                    VideoCodec.H264 -> "H.264 plays everywhere."
+                    VideoCodec.H265 -> "H.265 looks better at the same size, but some older devices and sites can't play it."
+                    VideoCodec.AV1 -> "AV1 makes the smallest files, but it can be slower, and many older devices and apps can't play it."
+                },
             ) {
                 vm.codecs.forEach { c -> Choice(c.label, settings.codec == c) { update { it.copy(codec = c) } } }
             }

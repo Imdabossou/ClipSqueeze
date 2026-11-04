@@ -85,6 +85,16 @@ class PlannerTest {
         assertTrue(hevc.videoBps < avc.videoBps)
     }
 
+    @Test fun av1AsksForFewerBitsThanHevc() {
+        val hevc = Planner.plan(phone4k, CompressSettings(mode = Mode.QUALITY, codec = VideoCodec.H265))
+        val av1 = Planner.plan(phone4k, CompressSettings(mode = Mode.QUALITY, codec = VideoCodec.AV1))
+        assertTrue(av1.videoBps < hevc.videoBps)
+    }
+
+    @Test fun onlyAv1NeedsAHardwareEncoder() {
+        assertEquals(listOf(VideoCodec.AV1), VideoCodec.entries.filter { it.hardwareOnly })
+    }
+
     @Test fun fpsCapOnlyAppliesWhenItLowersTheRate() {
         assertNull(Planner.plan(phone4k, CompressSettings(maxFps = 30)).fpsCap)
         assertEquals(30, Planner.plan(phone4k.copy(fps = 60f), CompressSettings(maxFps = 30)).fpsCap)

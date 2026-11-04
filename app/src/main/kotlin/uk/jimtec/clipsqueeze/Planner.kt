@@ -24,9 +24,14 @@ enum class Quality(
     SHARPER("Sharper", 0.12, 0.80, 2160, 160_000),
 }
 
-enum class VideoCodec(val label: String, val mime: String, val efficiency: Double) {
-    H264("H.264", "video/avc", 1.0),
-    H265("H.265", "video/hevc", 0.65),
+/**
+ * [efficiency] is the bitrate needed relative to H.264 for similar quality. [hardwareOnly] codecs are
+ * only offered with a hardware encoder, because encoding them in software on a phone is far too slow.
+ */
+enum class VideoCodec(val label: String, val mime: String, val efficiency: Double, val hardwareOnly: Boolean) {
+    H264("H.264", "video/avc", 1.0, false),
+    H265("H.265", "video/hevc", 0.65, false),
+    AV1("AV1", "video/av01", 0.55, true),
 }
 
 const val RESOLUTION_AUTO = -1
