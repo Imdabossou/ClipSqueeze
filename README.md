@@ -5,10 +5,10 @@ Compress videos on your Android phone so they're small enough to send. Set a siz
 Everything happens on your phone. There's no account, no ads and no upload, and the app doesn't have the internet permission. Your originals are never changed.
 
 <p>
-  <img src="docs/screenshots/setup-light.png" width="216" alt="Choosing a 10 MB limit for two videos in the light theme">
-  <img src="docs/screenshots/setup-dark.png" width="216" alt="The same screen in the dark theme">
-  <img src="docs/screenshots/progress-dark.png" width="216" alt="Compression progress on a film-strip bar">
-  <img src="docs/screenshots/result-dark.png" width="216" alt="Finished videos with before and after sizes">
+  <img src="docs/screenshots/setup-light.png" width="180" alt="Choosing a 10 MB limit for two videos in the light theme">
+  <img src="docs/screenshots/setup-dark.png" width="180" alt="The same screen in the dark theme">
+  <img src="docs/screenshots/progress-dark.png" width="180" alt="Compression progress on a film-strip bar">
+  <img src="docs/screenshots/result-dark.png" width="180" alt="Finished videos with before and after sizes">
 </p>
 
 ## What it does
