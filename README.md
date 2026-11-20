@@ -1,8 +1,8 @@
 # <img src="docs/icon.png" width="36" align="top" alt=""> ClipSqueeze
 
-Compress videos on your Android phone so they're small enough to send. Set a size limit or pick a quality and see how small the result will be.
+Shrink videos on your phone so they're small enough to send.
 
-Everything happens on your phone. There's no account, no ads and no upload, and the app doesn't have the internet permission. Your originals are never changed.
+Pick a size limit or a quality and ClipSqueeze does the rest. Everything stays on your phone: no account, no ads, no uploads, and your originals are never changed.
 
 <p>
   <img src="docs/screenshots/setup-light.png" width="180" alt="Choosing a 10 MB limit for two videos in the light theme">
@@ -11,42 +11,21 @@ Everything happens on your phone. There's no account, no ads and no upload, and 
   <img src="docs/screenshots/result-dark.png" width="180" alt="Finished videos with before and after sizes">
 </p>
 
-## What it does
+## Features
 
-- **Fit a size:** 10, 25, 50, 100 or 250 MB, or any limit you type. If the first attempt goes over, it tries again, lowering the resolution if needed. It warns you if the file still doesn't fit.
-- **Pick a quality:** Smaller, Balanced or Sharper.
-- **Several videos at once:** choose up to 50, or share them from another app with **Compress with ClipSqueeze**.
-- **Keeps working in the background:** leave the app and follow progress in a notification.
-- **More options:** resolution, frame rate, removing the sound, and the format: H.264, H.265, or AV1 on phones with a hardware AV1 encoder.
-- **No pointless files:** if the result wouldn't be smaller than the original, it isn't saved.
-- **Easy to use one-handed:** the main button and the controls you use most sit at the bottom of the screen, and they stay put.
-- **Matches your phone:** uses your wallpaper colours and system font on Android 12 and newer, and supports themed icons. Light and dark follow your system, or choose one yourself.
+- **Fit any size limit**: 10, 25, 50 MB and more, or type your own
+- **Or pick a quality**: Smaller, Balanced or Sharper
+- **Many videos at once**, or share straight from your gallery
+- **Works in the background** while you use other apps
+- **Private by design**: the app has no internet access at all
+- **Matches your phone's colours** and light or dark theme
+
+## Download
+
+Get the latest APK from [Releases](../../releases) and open it on your phone. Needs Android 10 or newer.
 
 Compressed videos are saved to `Movies/ClipSqueeze`.
 
-## Good to know
-
-- HDR videos are converted to standard colour so they play everywhere.
-- Compression uses your phone's own video encoders, so speed and the smallest possible size vary by phone.
-- The system photo picker hides real file names, so videos chosen that way are named from their ID, like `Video-19-squeezed.mp4`.
-
-## Install
-
-Requires Android 10 or newer. ClipSqueeze isn't on any app store yet, so build it yourself with the steps below.
-
-## Build
-
-You need JDK 21 and the Android SDK with platform 37.
-
-```sh
-./gradlew :app:testDebugUnitTest   # unit tests
-./gradlew :app:assembleRelease     # app/build/outputs/apk/release/
-```
-
-Release builds use the debug key unless you add a `keystore.properties` file with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
-
-Built with Kotlin, Jetpack Compose and [Media3 Transformer](https://developer.android.com/media/media3/transformer).
-
 ## Licence
 
-ClipSqueeze is free software under the [GNU GPL v3 or later](LICENSE). You can use, change and share it, and anything you distribute based on it must stay open source too.
+Free and open source under the [GNU GPL v3 or later](LICENSE). Want to build it yourself? See [BUILDING.md](BUILDING.md).
