@@ -8,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.Size
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -125,7 +127,7 @@ fun MainScreen(vm: MainViewModel, onThemeChange: (ThemeChoice) -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     // A short screen or landscape has no room for a fixed panel, so the controls scroll instead.
     val roomForPanel = LocalConfiguration.current.screenHeightDp >= 600
-    val plans = videos.associateWith { Planner.plan(it.spec, settings) }
+    val plans = remember(videos, settings) { videos.associateWith { Planner.plan(it.spec, settings) } }
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -194,7 +196,7 @@ fun MainScreen(vm: MainViewModel, onThemeChange: (ThemeChoice) -> Unit) {
                         }
                     }
                     // Results sit at the bottom of the screen, so their actions stay within reach.
-                    if (jobs.isNotEmpty()) JobsSection(jobs)
+                    if (jobs.isNotEmpty()) JobsSection(jobs, vm::tryAgain)
                 }
             }
         }
@@ -257,7 +259,7 @@ private fun Header(theme: ThemeChoice, onChange: (ThemeChoice) -> Unit) {
 @Composable
 private fun EmptyState() {
     Column(Modifier.padding(horizontal = Gutter).padding(top = 16.dp)) {
-        FilmStrip(0.32f, "", Modifier.fillMaxWidth().height(72.dp))
+        FilmStrip(0.32f, null, Modifier.fillMaxWidth().height(72.dp))
         Spacer(Modifier.height(28.dp))
         Text("Make videos small enough to send.", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
@@ -275,13 +277,18 @@ private fun Summary(videos: List<VideoInfo>, plans: Map<VideoInfo, EncodePlan>, 
     val before = videos.sumOf { it.spec.sizeBytes }
     val after = plans.entries.sumOf { (v, p) -> if (p.alreadyFits) v.spec.sizeBytes else p.estimatedBytes }
     val saving = percentSmaller(before, after)
-    val tight = plans.values.any { it.veryTight }
+    val tooSmall = plans.values.any { it.cannotFit && !it.alreadyFits }
+    val tight = tooSmall || plans.values.any { it.veryTight && !it.alreadyFits }
     Column(Modifier.padding(horizontal = Gutter)) {
         Text("≈ ${formatBytes(after)}", style = MaterialTheme.typography.displayMedium)
         Text(
             when {
+                tooSmall -> "This limit is too small for this length, so the result will be over it."
                 tight -> "This limit is very small for this length, so it will look rough."
-                saving <= 0 -> "Already under your limit, so there's nothing to squeeze."
+                plans.values.all { it.alreadyFits } -> "Already under your limit, so there's nothing to squeeze."
+                // Some apps share videos without saying how big they are.
+                videos.any { it.spec.sizeBytes <= 0 } -> "The original size isn't known."
+                saving <= 0 -> "from ${formatBytes(before)}, so there's little to squeeze."
                 settings.mode == Mode.TARGET_SIZE && videos.size > 1 ->
                     "from ${formatBytes(before)}, about $saving% smaller\nThe limit applies to each video."
                 else -> "from ${formatBytes(before)}, about $saving% smaller"
@@ -321,14 +328,18 @@ private fun VideoList(
             }
         }
         videos.forEach { v ->
-            val p = plans.getValue(v)
-            ClipRow(
-                info = v,
-                detail = if (p.alreadyFits) "${formatBytes(v.spec.sizeBytes)}, already fits"
-                else "${formatBytes(v.spec.sizeBytes)} to about ${formatBytes(p.estimatedBytes)}, ${minOf(p.width, p.height)}p",
-            ) {
-                IconButton(onClick = { vm.removeVideo(v.uri) }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Remove ${v.name}")
+            // Without a key, removing a row leaves its thumbnail on the next one until that reloads.
+            key(v.uri) {
+                val p = plans.getValue(v)
+                val from = if (v.spec.sizeBytes > 0) "${formatBytes(v.spec.sizeBytes)} to about" else "about"
+                ClipRow(
+                    info = v,
+                    detail = if (p.alreadyFits) "${formatBytes(v.spec.sizeBytes)}, already fits"
+                    else "$from ${formatBytes(p.estimatedBytes)}, ${minOf(p.width, p.height)}p",
+                ) {
+                    IconButton(onClick = { vm.removeVideo(v.uri) }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Remove ${v.name}")
+                    }
                 }
             }
         }
@@ -528,13 +539,20 @@ private fun loadThumbnail(context: Context, uri: Uri): Bitmap? =
         }.getOrNull()
 
 @Composable
-private fun JobsSection(jobs: List<CompressJob>) {
+private fun JobsSection(jobs: List<CompressJob>, onTryAgain: (CompressJob) -> Unit) {
+    val context = LocalContext.current
+    val outputs = jobs.mapNotNull { (it.state as? JobState.Done)?.output }
     Column(Modifier.padding(horizontal = Gutter).padding(top = 8.dp)) {
-        jobs.forEach { JobRow(it) }
+        jobs.forEach { key(it.id) { JobRow(it, onTryAgain) } }
         // One slot for both, so the row above never moves when the first job finishes.
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
             if (jobs.any { it.finished }) {
-                TextButton(onClick = CompressionQueue::clearFinished) { Text("Clear finished") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = CompressionQueue::clearFinished) { Text("Clear finished") }
+                    if (outputs.size > 1) {
+                        TextButton(onClick = { shareVideos(context, outputs) }) { Text("Share all ${outputs.size}") }
+                    }
+                }
             } else {
                 Detail("You can leave the app while this runs.")
             }
@@ -544,7 +562,7 @@ private fun JobsSection(jobs: List<CompressJob>) {
 
 /** Every row keeps the same height from queued to finished, so a finishing job moves nothing. */
 @Composable
-private fun JobRow(job: CompressJob) {
+private fun JobRow(job: CompressJob, onTryAgain: (CompressJob) -> Unit) {
     val context = LocalContext.current
     val source = job.info.spec.sizeBytes
     val state = job.state
@@ -561,7 +579,11 @@ private fun JobRow(job: CompressJob) {
                         else "${(state.fraction * 100).toInt()}%",
                     )
                     is JobState.Done -> Text(
-                        "${formatBytes(source)} to ${formatBytes(state.bytes)}, ${percentSmaller(source, state.bytes)}% smaller",
+                        when {
+                            source <= 0 -> "Now ${formatBytes(state.bytes)}"
+                            state.bytes >= source -> "${formatBytes(source)} to ${formatBytes(state.bytes)}, sound removed"
+                            else -> "${formatBytes(source)} to ${formatBytes(state.bytes)}, ${percentSmaller(source, state.bytes)}% smaller"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
                     is JobState.Skipped -> Detail(state.reason)
@@ -591,22 +613,27 @@ private fun JobRow(job: CompressJob) {
             fraction,
             when (state) {
                 is JobState.Done -> "Now ${formatBytes(state.bytes)}, was ${formatBytes(source)}"
-                else -> "Compressing ${job.info.name}"
+                is JobState.Running, JobState.Queued -> "Compressing ${job.info.name}"
+                else -> null
             },
             Modifier.fillMaxWidth().padding(top = 8.dp).height(40.dp).alpha(if (hasBar) 1f else 0f),
         )
         val done = state as? JobState.Done
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val visible = Modifier.alpha(if (state.let { it is JobState.Done || it is JobState.Running || it is JobState.Queued }) 1f else 0f)
-            Button(onClick = { done?.let { shareVideo(context, it.output) } }, enabled = done != null, modifier = visible) {
-                Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Share")
-            }
-            OutlinedButton(onClick = { done?.let { playVideo(context, it.output) } }, enabled = done != null, modifier = visible) {
-                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Play")
+            if (hasBar) {
+                Button(onClick = { done?.let { shareVideos(context, listOf(it.output)) } }, enabled = done != null) {
+                    Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Share")
+                }
+                OutlinedButton(onClick = { done?.let { playVideo(context, it.output) } }, enabled = done != null) {
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Play")
+                }
+            } else {
+                // Nothing was saved. The same slot leads back to the settings with this video chosen.
+                OutlinedButton(onClick = { onTryAgain(job) }) { Text("Change settings") }
             }
         }
         // Rare messages go below the buttons, so at worst they move later rows, never these buttons.
@@ -629,11 +656,17 @@ private fun Detail(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-private fun shareVideo(context: Context, uri: Uri) {
-    val send = Intent(Intent.ACTION_SEND).setType("video/mp4")
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Share video"))
+private fun shareVideos(context: Context, uris: List<Uri>) {
+    val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    send.setType("video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        context.startActivity(Intent.createChooser(send, if (uris.size == 1) "Share video" else "Share videos"))
+    } catch (_: SecurityException) {
+        // Android refuses to share a video that has been deleted from the gallery since.
+        val message = if (uris.size == 1) "This video has been deleted." else "One of these videos has been deleted."
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun playVideo(context: Context, uri: Uri) {

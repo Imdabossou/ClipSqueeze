@@ -8,8 +8,11 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,8 +30,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         enumOrNull<ThemeChoice>(prefs.getString("theme", null)) ?: ThemeChoice.SYSTEM,
     )
     val theme = _theme.asStateFlow()
-    private val _loading = MutableStateFlow(false)
-    val loading = _loading.asStateFlow()
+    /** How many batches are being read. Sharing again while one is loading starts a second. */
+    private val _loading = MutableStateFlow(0)
+    val loading = _loading.map { it > 0 }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
@@ -38,11 +42,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addVideos(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            _loading.value = true
+            _loading.update { it + 1 }
             val known = _videos.value.map { it.uri }.toSet()
             val unreadable = mutableListOf<String>()
             val added = withContext(Dispatchers.IO) {
-                uris.filter { it !in known }.mapNotNull { uri ->
+                uris.distinct().filter { it !in known }.mapNotNull { uri ->
                     try {
                         VideoProbe.probe(getApplication(), uri)
                     } catch (e: UnreadableVideoException) {
@@ -51,8 +55,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            _videos.update { it + added }
-            _loading.value = false
+            _videos.update { list -> (list + added).distinctBy { it.uri } }
+            _loading.update { it - 1 }
             if (unreadable.isNotEmpty()) {
                 _messages.send("Can't read ${unreadable.joinToString()}. The file may be damaged or in an unsupported format.")
             }
@@ -60,6 +64,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeVideo(uri: Uri) = _videos.update { list -> list.filterNot { it.uri == uri } }
+
+    /** Puts a job's video back on the setup screen, so it can be run again with other settings. */
+    fun tryAgain(job: CompressJob) {
+        CompressionQueue.remove(job.id)
+        _videos.update { list -> (list + job.info).distinctBy { it.uri } }
+    }
 
     fun updateSettings(change: (CompressSettings) -> CompressSettings) {
         val next = change(_settings.value)

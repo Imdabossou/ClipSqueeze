@@ -47,7 +47,18 @@ object CompressionQueue {
         }
     }
 
-    fun cancelAll() = _jobs.value.forEach { cancel(it.id) }
+    /** Waiting jobs go first. Cancelling the running one makes the service start the next job straight away. */
+    fun cancelAll() {
+        val (waiting, others) = _jobs.value.partition { it.state is JobState.Queued }
+        (waiting + others).forEach { cancel(it.id) }
+    }
+
+    /** Returns how many jobs were waiting. */
+    fun failQueued(message: String): Int {
+        val waiting = _jobs.value.filter { it.state is JobState.Queued }
+        waiting.forEach { set(it.id, JobState.Failed(message)) }
+        return waiting.size
+    }
 
     fun clearFinished() = _jobs.update { list -> list.filterNot { it.finished } }
 

@@ -73,9 +73,14 @@ data class EncodePlan(
     val alreadyFits: Boolean,
     /** The target is so small the result will look very rough. */
     val veryTight: Boolean,
+    /** Even the lowest usable bitrates come out over the target. */
+    val cannotFit: Boolean = false,
 )
 
 private const val MIN_VIDEO_BPS = 100_000
+
+/** The floor for retries, once a first pass at [MIN_VIDEO_BPS] has come out too big. */
+private const val RETRY_MIN_VIDEO_BPS = MIN_VIDEO_BPS / 2
 
 /**
  * Share of a size limit given to audio and video. MP4 structure took about 4% of a 10 MB file in
@@ -87,6 +92,15 @@ private val SHORT_SIDE_LADDER = listOf(2160, 1440, 1080, 720, 540, 480, 360, 240
 
 /** Below this H.264 bits-per-pixel, fitting a size looks better at a lower resolution. */
 private const val MIN_BPP_FOR_RESOLUTION = 0.045
+
+/**
+ * DVD and camcorder video can have pixels that aren't square. Media3 stretches those frames to their real
+ * shape, so the plan needs that shape too, or the result gets black bars.
+ */
+fun squarePixels(width: Int, height: Int, sarWidth: Float, sarHeight: Float): Pair<Int, Int> {
+    val ratio = sarWidth / sarHeight
+    return if (ratio >= 1f) (width * ratio).roundToInt() to height else width to (height / ratio).roundToInt()
+}
 
 object Planner {
     fun plan(src: SourceSpec, s: CompressSettings): EncodePlan {
@@ -115,7 +129,8 @@ object Planner {
         val sizeFactor = (1920.0 * 1080.0 / pixels).pow(0.25)
         val formula = q.bitsPerPixel * s.codec.efficiency * sizeFactor * pixels * fps
         val sourceVideo = (src.bitrateBps - if (src.hasAudio) 128_000 else 0).coerceAtLeast(MIN_VIDEO_BPS.toLong())
-        val video = min(formula, sourceVideo * q.sourceRatio).roundToInt().coerceAtLeast(MIN_VIDEO_BPS)
+        val ceiling = if (src.bitrateBps > 0) sourceVideo * q.sourceRatio else Double.MAX_VALUE
+        val video = min(formula, ceiling).roundToInt().coerceAtLeast(MIN_VIDEO_BPS)
         return EncodePlan(
             width = w, height = h, videoBps = video, audioBps = audio, fpsCap = fpsCap,
             estimatedBytes = capToSource(estimate(video, audio, seconds), src),
@@ -127,7 +142,10 @@ object Planner {
         src: SourceSpec, s: CompressSettings, fps: Float, fpsCap: Int?, seconds: Double,
     ): EncodePlan {
         val target = s.targetMb * 1_000_000L
-        val totalBps = target * 8 * USABLE_SHARE / seconds
+        // A video that already fits is only here for a change such as a lower resolution, so aim below its size.
+        val fits = src.sizeBytes in 1..target
+        val limitBps = target * 8 * USABLE_SHARE / seconds
+        val totalBps = if (fits && src.bitrateBps > 0) min(limitBps, src.bitrateBps * 0.85) else limitBps
         val audio = when {
             !src.hasAudio || s.removeAudio -> 0
             totalBps >= 1_000_000 -> 128_000
@@ -135,7 +153,7 @@ object Planner {
             totalBps >= 150_000 -> 64_000
             else -> 32_000
         }
-        val video = (totalBps - audio).coerceIn(MIN_VIDEO_BPS.toDouble(), Int.MAX_VALUE.toDouble()).toInt()
+        val video = (totalBps - audio).coerceIn((if (fits) RETRY_MIN_VIDEO_BPS else MIN_VIDEO_BPS).toDouble(), Int.MAX_VALUE.toDouble()).toInt()
 
         val (w, h) = when (s.shortSide) {
             RESOLUTION_AUTO -> autoSize(src, video, fps, s.codec)
@@ -144,12 +162,18 @@ object Planner {
         }
         // Asking an encoder for far more than the source carries wastes space and gains nothing.
         val videoBps = if (src.bitrateBps > 0) min(video.toLong(), src.bitrateBps).toInt() else video
+        val changesAsked = audio == 0 && src.hasAudio || fpsCap != null ||
+            s.shortSide > 0 && min(src.width, src.height) > s.shortSide
+        val smallest = estimate(RETRY_MIN_VIDEO_BPS, audio, seconds)
+        val cannotFit = smallest > target
+        val expected = if (cannotFit) smallest else min(estimate(videoBps, audio, seconds), target)
         return EncodePlan(
             width = w, height = h, videoBps = videoBps, audioBps = audio, fpsCap = fpsCap,
-            estimatedBytes = capToSource(min(estimate(videoBps, audio, seconds), target), src),
+            estimatedBytes = capToSource(expected, src),
             targetBytes = target,
-            alreadyFits = src.sizeBytes in 1..target && !s.removeAudio && fpsCap == null,
-            veryTight = totalBps - audio < MIN_VIDEO_BPS * 1.5,
+            alreadyFits = fits && !changesAsked,
+            veryTight = limitBps - audio < MIN_VIDEO_BPS * 1.5,
+            cannotFit = cannotFit,
         )
     }
 
@@ -191,7 +215,7 @@ object Planner {
         val ratio = target.toDouble() / actualBytes
         val margin = if (pass == 1) 0.92 else 0.97
         val total = (plan.videoBps + plan.audioBps) * ratio * margin
-        val video = (total - plan.audioBps).toInt().coerceAtLeast(MIN_VIDEO_BPS / 2)
+        val video = (total - plan.audioBps).toInt().coerceAtLeast(RETRY_MIN_VIDEO_BPS)
         if (pass == 1) return plan.copy(videoBps = video)
         val short = min(plan.width, plan.height)
         val rung = SHORT_SIDE_LADDER.firstOrNull { it < short } ?: short

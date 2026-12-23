@@ -144,4 +144,57 @@ class PlannerTest {
         // 4% container overhead measured on a real 10 MB output must still fit.
         assertTrue("$streams", streams * 1.04 < 10_000_000)
     }
+
+    @Test fun unknownSourceBitrateDoesNotForceTheMinimum() {
+        val src = phone4k.copy(sizeBytes = 0, bitrateBps = 0)
+        val known = Planner.plan(phone4k, CompressSettings(mode = Mode.QUALITY))
+        assertEquals(known.videoBps, Planner.plan(src, CompressSettings(mode = Mode.QUALITY)).videoBps)
+    }
+
+    @Test fun removingSoundFromASilentVideoThatFitsIsNoWork() {
+        val src = phone4k.copy(sizeBytes = 8_000_000, hasAudio = false)
+        assertTrue(Planner.plan(src, CompressSettings(targetMb = 10, removeAudio = true)).alreadyFits)
+    }
+
+    @Test fun chosenLowerResolutionIsAppliedToFileThatFits() {
+        val src = phone4k.copy(sizeBytes = 8_000_000)
+        assertFalse(Planner.plan(src, CompressSettings(targetMb = 10, shortSide = 720)).alreadyFits)
+        assertTrue(Planner.plan(src.copy(width = 1280, height = 720), CompressSettings(targetMb = 10, shortSide = 720)).alreadyFits)
+    }
+
+    @Test fun unreachableTargetIsNotPromised() {
+        val long = phone4k.copy(durationMs = 3_600_000, bitrateBps = 1_100_000)
+        val p = Planner.plan(long, CompressSettings(targetMb = 10))
+        assertTrue(p.cannotFit)
+        assertTrue(p.estimatedBytes > 10_000_000)
+        assertFalse(Planner.plan(phone4k, CompressSettings(targetMb = 10)).cannotFit)
+    }
+
+    @Test fun retriesSettleOnceNothingIsLeftToLower() {
+        var p = Planner.plan(phone4k.copy(durationMs = 3_600_000), CompressSettings(targetMb = 10))
+        for (pass in 1..3) p = Planner.retryAfterOvershoot(p, 40_000_000, pass)
+        assertEquals(p, Planner.retryAfterOvershoot(p, 40_000_000, 4))
+    }
+
+    @Test fun changingAFileThatFitsAimsBelowItsSize() {
+        val src = phone4k.copy(sizeBytes = 1_250_000, durationMs = 5_000, bitrateBps = 2_000_000)
+        val p = Planner.plan(src, CompressSettings(targetMb = 10, shortSide = 480))
+        assertTrue(p.estimatedBytes < src.sizeBytes)
+        assertTrue(p.videoBps + p.audioBps < src.bitrateBps)
+    }
+
+    @Test fun nonSquarePixelsGiveTheDisplayedShape() {
+        assertEquals(1024 to 576, squarePixels(720, 576, 64f, 45f))
+        assertEquals(720 to 540, squarePixels(720, 480, 8f, 9f))
+        assertEquals(1920 to 1080, squarePixels(1920, 1080, 1f, 1f))
+    }
+
+    @Test fun lowBitrateFileThatFitsCanStillShrink() {
+        for (bps in listOf(220_000L, 300_000L)) {
+            val src = phone4k.copy(sizeBytes = bps * 10 / 8, durationMs = 10_000, bitrateBps = bps)
+            val p = Planner.plan(src, CompressSettings(targetMb = 10, shortSide = 480))
+            assertTrue("$bps -> ${p.videoBps} + ${p.audioBps}", p.videoBps + p.audioBps <= bps * 0.86)
+            assertFalse(p.veryTight)
+        }
+    }
 }

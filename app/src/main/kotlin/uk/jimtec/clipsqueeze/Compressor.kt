@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.OptIn
@@ -29,7 +30,10 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.google.common.collect.ImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -87,20 +91,28 @@ object Compressor {
             var current = plan
             var pass = 1
             while (true) {
+                onProgress(0f, pass)
                 exportWithHdrFallback(context, info.uri, current, codec, temp) { onProgress(it, pass) }
                 val size = temp.length()
                 Log.i(TAG, "pass $pass: ${current.width}x${current.height} video=${current.videoBps} audio=${current.audioBps} -> $size bytes, limit ${current.targetBytes}")
                 val target = current.targetBytes
                 if (target != null && size > target && pass < MAX_PASSES) {
-                    current = Planner.retryAfterOvershoot(current, size, pass)
-                    pass++
-                    continue
+                    val next = Planner.retryAfterOvershoot(current, size, pass)
+                    // At the lowest bitrate and resolution another pass would only repeat this one.
+                    if (next != current) {
+                        current = next
+                        pass++
+                        continue
+                    }
                 }
-                if (target == null && info.spec.sizeBytes in 1..size) {
-                    return CompressOutcome.NothingGained("This video is already well compressed. The result wasn't smaller, so it wasn't saved.")
+                // Losing the sound is worth saving at any size. Everything else is only done to save space.
+                val soundRemoved = info.spec.hasAudio && plan.audioBps == 0
+                val overTarget = target != null && size > target
+                if (info.spec.sizeBytes in 1..size && (overTarget || !soundRemoved)) {
+                    return CompressOutcome.NothingGained("The result wasn't smaller than the original, so it wasn't saved.")
                 }
-                val uri = withContext(Dispatchers.IO) { saveToMovies(context, temp, info) }
-                return CompressOutcome.Saved(uri, size, target != null && size > target, note)
+                val uri = saveUnlessCancelled(context, temp, info)
+                return CompressOutcome.Saved(uri, size, overTarget, note)
             }
         } finally {
             temp.delete()
@@ -126,7 +138,14 @@ object Compressor {
             if (e.errorCode != ExportException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED) throw e
             Log.w(TAG, "OpenGL processing failed, trying the decoder's HDR mapping", e)
             onProgress(0f)
-            export(context, uri, plan, codec, Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC, out, onProgress)
+            try {
+                export(context, uri, plan, codec, Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC, out, onProgress)
+            } catch (second: ExportException) {
+                // The first failure is the real cause. The second often only says HDR mapping isn't available.
+                if (outOfStorage(second)) throw second
+                e.addSuppressed(second)
+                throw e
+            }
         }
     }
 
@@ -207,7 +226,20 @@ object Compressor {
         }
     }
 
-    private fun saveToMovies(context: Context, file: File, info: VideoInfo): Uri {
+    /** A cancel during the final copy, or just after it, must not leave a video in the gallery. */
+    private suspend fun saveUnlessCancelled(context: Context, file: File, info: VideoInfo): Uri {
+        var saved: Uri? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                saveToMovies(context, file, info) { ensureActive() }.also { saved = it }
+            }
+        } catch (e: CancellationException) {
+            saved?.let { withContext(NonCancellable + Dispatchers.IO) { context.contentResolver.delete(it, null, null) } }
+            throw e
+        }
+    }
+
+    private fun saveToMovies(context: Context, file: File, info: VideoInfo, checkCancelled: () -> Unit): Uri {
         val base = info.name.substringBeforeLast('.').replace(' ', '-').ifBlank { "video" }
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "$base-squeezed.mp4")
@@ -220,8 +252,20 @@ object Compressor {
         val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
             ?: error("Couldn't create a file in Movies")
         try {
-            resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } }
-                ?: error("Couldn't write to Movies")
+            val target = resolver.openFileDescriptor(uri, "w") ?: error("Couldn't write to Movies")
+            ParcelFileDescriptor.AutoCloseOutputStream(target).use { o ->
+                file.inputStream().use { i ->
+                    val buffer = ByteArray(1 shl 18)
+                    while (true) {
+                        checkCancelled()
+                        val n = i.read(buffer)
+                        if (n < 0) break
+                        o.write(buffer, 0, n)
+                    }
+                }
+                // Without this, a crash or flat battery soon after can leave an empty file marked as saved.
+                target.fileDescriptor.sync()
+            }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             return uri
         } catch (e: Exception) {
@@ -230,10 +274,13 @@ object Compressor {
         }
     }
 
+    private fun outOfStorage(error: Throwable) =
+        generateSequence(error) { it.cause }.take(10).any { it.message?.contains("ENOSPC") == true }
+
     /** Turns a failure into text that says what happened and what to try. */
     @OptIn(UnstableApi::class)
     fun describe(error: Throwable, settings: CompressSettings): String {
-        if (error is java.io.IOException && error.message?.contains("ENOSPC") == true) {
+        if (outOfStorage(error)) {
             return "Your phone ran out of storage. Free some space and try again."
         }
         if (error is ExportException) {

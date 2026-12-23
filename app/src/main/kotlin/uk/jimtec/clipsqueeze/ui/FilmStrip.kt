@@ -22,16 +22,16 @@ import androidx.compose.ui.unit.dp
 /**
  * A strip of film whose filled section shows a share of the whole: the size a video will
  * shrink to, or how far compression has got. The same object in both roles means the bar you
- * set up is the bar you watch fill.
+ * set up is the bar you watch fill. Without a [description] it is decoration that screen readers skip.
  */
 @Composable
-fun FilmStrip(fraction: Float, description: String, modifier: Modifier = Modifier) {
+fun FilmStrip(fraction: Float, description: String?, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.surfaceVariant
     val fill = MaterialTheme.colorScheme.primary
     val holes = MaterialTheme.colorScheme.background
     val shown by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(350), label = "film")
     Canvas(
-        modifier.semantics {
+        if (description == null) modifier else modifier.semantics {
             contentDescription = description
             progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
         },

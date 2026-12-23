@@ -19,8 +19,13 @@ object VideoProbe {
         try {
             r.setDataSource(context, uri)
             fun int(key: Int) = r.extractMetadata(key)?.toIntOrNull() ?: 0
-            val w = int(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-            val h = int(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            val track = videoTrack(context, uri)
+            val (w, h) = squarePixels(
+                int(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),
+                int(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
+                track?.number("sar-width") ?: 1f,
+                track?.number("sar-height") ?: 1f,
+            )
             val duration = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
             if (w <= 0 || h <= 0 || duration <= 0) throw UnreadableVideoException(name)
             val rotated = int(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 != 0
@@ -32,7 +37,7 @@ object VideoProbe {
                 durationMs = duration,
                 width = if (rotated) h else w,
                 height = if (rotated) w else h,
-                fps = frameRate(context, uri),
+                fps = track?.number(MediaFormat.KEY_FRAME_RATE) ?: averageRate(r, duration) ?: 30f,
                 bitrateBps = bitrate,
                 hasAudio = hasAudio,
             )
@@ -71,22 +76,27 @@ object VideoProbe {
     private fun friendlyName(name: String): String =
         if (name.substringBeforeLast('.').all(Char::isDigit)) "Video $name" else name
 
-    private fun frameRate(context: Context, uri: Uri): Float {
+    private fun videoTrack(context: Context, uri: Uri): MediaFormat? {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(context, uri, null)
             (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
                 .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
-                ?.takeIf { it.containsKey(MediaFormat.KEY_FRAME_RATE) }
-                ?.let { runCatching { it.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }
-                    .getOrElse { _ -> it.getFloat(MediaFormat.KEY_FRAME_RATE) } }
-                ?.takeIf { it > 0 } ?: 30f
         } catch (_: Exception) {
-            30f
+            null
         } finally {
             extractor.release()
         }
     }
+
+    /** Some files store a number as an integer and others as a float. */
+    private fun MediaFormat.number(key: String): Float? =
+        if (!containsKey(key)) null
+        else runCatching { getInteger(key).toFloat() }.recoverCatching { getFloat(key) }.getOrNull()?.takeIf { it > 0 }
+
+    private fun averageRate(r: MediaMetadataRetriever, durationMs: Long): Float? =
+        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
+            ?.let { it * 1000f / durationMs }?.takeIf { it in 1f..1000f }
 
     private fun dateTaken(r: MediaMetadataRetriever): Long? {
         val raw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE) ?: return null

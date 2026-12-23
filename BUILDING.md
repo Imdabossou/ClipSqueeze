@@ -29,7 +29,7 @@ Built with Kotlin, Jetpack Compose and [Media3 Transformer](https://developer.an
 
 ## Details worth knowing
 
-- **Size limits:** if the first attempt goes over the limit, the app tries again and lowers the resolution if needed. It warns you if the file still doesn't fit. Results that wouldn't be smaller than the original aren't saved.
+- **Size limits:** if the first attempt goes over the limit, the app tries again and lowers the resolution if needed. It warns you if the file still doesn't fit. A video that already fits is left alone, unless you asked for a change such as no sound, a lower resolution or a lower frame rate. Results that wouldn't be smaller than the original aren't saved.
 - **Formats:** H.264 (default), H.265, and AV1 when the phone has a hardware AV1 encoder. If the chosen encoder can't handle the video size, the app switches to H.264 and says so.
 - **HDR** videos are tone-mapped to standard colour so they play everywhere.
 - **File names:** the system photo picker hides real names, so those videos are named from their ID, like `Video-19-squeezed.mp4`.
