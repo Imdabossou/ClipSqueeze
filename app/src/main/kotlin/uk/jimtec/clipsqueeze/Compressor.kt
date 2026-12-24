@@ -65,6 +65,9 @@ object Compressor {
             e.getCapabilitiesForType(codec.mime).videoCapabilities?.isSizeSupported(width, height) == true
         }
 
+    /** Not the cache: Android empties that when storage runs low, even while a video is being written. */
+    fun exportDir(context: Context) = File(context.noBackupFilesDir, "exports")
+
     /** Must be called on the main thread, which drives Transformer. */
     suspend fun compress(
         context: Context,
@@ -85,7 +88,7 @@ object Compressor {
         } else {
             null
         }
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val dir = exportDir(context).apply { mkdirs() }
         val temp = File.createTempFile("squeeze", ".mp4", dir)
         try {
             var current = plan
@@ -94,6 +97,7 @@ object Compressor {
                 onProgress(0f, pass)
                 exportWithHdrFallback(context, info.uri, current, codec, temp) { onProgress(it, pass) }
                 val size = temp.length()
+                check(size > 0) { "The compressed video came out empty. Try again." }
                 Log.i(TAG, "pass $pass: ${current.width}x${current.height} video=${current.videoBps} audio=${current.audioBps} -> $size bytes, limit ${current.targetBytes}")
                 val target = current.targetBytes
                 if (target != null && size > target && pass < MAX_PASSES) {
@@ -274,8 +278,10 @@ object Compressor {
         }
     }
 
-    private fun outOfStorage(error: Throwable) =
-        generateSequence(error) { it.cause }.take(10).any { it.message?.contains("ENOSPC") == true }
+    /** Android words this differently depending on which call ran out of space. */
+    fun outOfStorage(error: Throwable) = generateSequence(error) { it.cause }.take(10).any { e ->
+        e.message.orEmpty().let { "ENOSPC" in it || "No space left on device" in it }
+    }
 
     /** Turns a failure into text that says what happened and what to try. */
     @OptIn(UnstableApi::class)

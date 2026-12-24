@@ -21,6 +21,7 @@ Android video compressor. Kotlin, Jetpack Compose, Media3 Transformer. Package `
 - Don't use `ServiceCompat.startForeground`. It masks the service type with 0x40000FFF, so `mediaProcessing` (0x2000) becomes 0 and the app crashes on Android 16. Call the platform API directly.
 - Media3's encoder fallback silently shrinks the video to fit encoder limits. Check `isSizeSupported` first and fall back to H.264 with a note to the user.
 - MP4 overhead is a few percent of small files, and some H.264 encoders have a quality floor (same output at different bitrates). That's why the planner only uses 92% of the limit and drops resolution on later passes.
+- Don't write exports to the cache folder. Android empties it when storage runs low, even while a video is being written.
 - AV1 is hardware-only: its option only appears when a hardware AV1 encoder exists.
 
 ## Testing on an emulator

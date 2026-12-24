@@ -3,6 +3,7 @@ package uk.jimtec.clipsqueeze
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -74,26 +75,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(change: (CompressSettings) -> CompressSettings) {
         val next = change(_settings.value)
         _settings.value = next
-        prefs.edit()
-            .putString("mode", next.mode.name)
-            .putInt("targetMb", next.targetMb)
-            .putString("quality", next.quality.name)
-            .putInt("shortSide", next.shortSide)
-            .putString("codec", next.codec.name)
-            .putInt("maxFps", next.maxFps)
-            .putBoolean("removeAudio", next.removeAudio)
-            .apply()
+        prefs.edit {
+            putString("mode", next.mode.name)
+            putInt("targetMb", next.targetMb)
+            putString("quality", next.quality.name)
+            putInt("shortSide", next.shortSide)
+            putString("codec", next.codec.name)
+            putInt("maxFps", next.maxFps)
+            putBoolean("removeAudio", next.removeAudio)
+        }
     }
 
     fun setTheme(choice: ThemeChoice) {
         _theme.value = choice
-        prefs.edit().putString("theme", choice.name).apply()
+        prefs.edit { putString("theme", choice.name) }
     }
 
     /** True the first time only. Asking on every compress would be nagging. */
     fun firstNotificationAsk(): Boolean {
         if (prefs.getBoolean("askedNotifications", false)) return false
-        prefs.edit().putBoolean("askedNotifications", true).apply()
+        prefs.edit { putBoolean("askedNotifications", true) }
         return true
     }
 

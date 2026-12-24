@@ -242,7 +242,7 @@ class CompressionService : Service() {
         /** Clears exports left behind if the app was killed mid-compression. */
         fun cleanLeftovers(context: Context) {
             if (CompressionQueue.jobs.value.none { !it.finished }) {
-                java.io.File(context.cacheDir, "exports").listFiles()?.forEach { it.delete() }
+                Compressor.exportDir(context).listFiles()?.forEach { it.delete() }
             }
         }
     }

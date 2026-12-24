@@ -197,4 +197,11 @@ class PlannerTest {
             assertFalse(p.veryTight)
         }
     }
+
+    @Test fun fullStorageIsRecognisedHoweverItIsWorded() {
+        fun wrapped(text: String) = RuntimeException("Muxer error", RuntimeException("write", java.io.IOException(text)))
+        assertTrue(Compressor.outOfStorage(wrapped("No space left on device")))
+        assertTrue(Compressor.outOfStorage(wrapped("write failed: ENOSPC (No space left on device)")))
+        assertFalse(Compressor.outOfStorage(wrapped("Broken pipe")))
+    }
 }
